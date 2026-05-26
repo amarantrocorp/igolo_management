@@ -1,13 +1,13 @@
 from typing import Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
-from fastapi_limiter.depends import RateLimiter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.security import get_auth_context, get_current_user, AuthContext
+from app.core.security import get_auth_context, get_current_user, AuthContext, oauth2_scheme
 from app.db.session import get_db
 from app.models.organization import OrgMembership
 from app.models.user import User
@@ -37,7 +37,6 @@ router.include_router(register_router)
     "/token",
     response_model=LoginResponse,
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(RateLimiter(times=5, seconds=60))],
 )
 async def login(
     request: Request,
@@ -117,16 +116,32 @@ async def refresh_token(
 
 @router.get("/me", response_model=UserWithOrgResponse, status_code=status.HTTP_200_OK)
 async def get_current_user_profile(
-    ctx: AuthContext = Depends(get_auth_context),
+    request: Request,
+    token: str = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db),
 ):
-    """Return the profile of the currently authenticated user with org context."""
-    # Fetch all memberships for the user
+    """Return the profile of the currently authenticated user with org context.
+
+    Platform admins without an org context receive a partial profile.
+    """
+    from app.core.security import decode_token
+    from app.models.user import User as UserModel, UserRole as UR
+
+    payload = decode_token(token)
+    user_id = payload.get("sub")
+    org_id_str = payload.get("org_id")
+
+    result = await db.execute(select(UserModel).where(UserModel.id == UUID(user_id)))
+    user = result.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
+
+    # Fetch all active memberships
     mem_result = await db.execute(
         select(OrgMembership)
         .options(selectinload(OrgMembership.organization))
         .where(
-            OrgMembership.user_id == ctx.user.id,
+            OrgMembership.user_id == user.id,
             OrgMembership.is_active == True,  # noqa: E712
         )
     )
@@ -145,17 +160,24 @@ async def get_current_user_profile(
         if m.organization.is_active
     ]
 
+    # For platform admins with no org_id in token, return partial profile
+    active_org_id = UUID(org_id_str) if org_id_str else None
+    role_in_org: Optional[UR] = None
+    if active_org_id:
+        matching = [m for m in memberships if m.org_id == active_org_id]
+        role_in_org = matching[0].role if matching else UR.SUPER_ADMIN
+
     return UserWithOrgResponse(
-        id=ctx.user.id,
-        email=ctx.user.email,
-        full_name=ctx.user.full_name,
-        phone=ctx.user.phone,
-        is_active=ctx.user.is_active,
-        avatar_url=ctx.user.avatar_url,
-        is_platform_admin=ctx.user.is_platform_admin,
-        created_at=ctx.user.created_at,
-        active_org_id=ctx.org_id,
-        role_in_org=ctx.role,
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        phone=user.phone,
+        is_active=user.is_active,
+        avatar_url=user.avatar_url,
+        is_platform_admin=user.is_platform_admin,
+        created_at=user.created_at,
+        active_org_id=active_org_id,
+        role_in_org=role_in_org,
         organizations=org_briefs,
     )
 

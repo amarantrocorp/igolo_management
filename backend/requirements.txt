@@ -20,6 +20,7 @@ pydantic-settings==2.1.0
 
 # Email
 fastapi-mail==1.4.1
+resend==2.7.0
 
 # PDF
 weasyprint==61.2
@@ -36,9 +37,6 @@ razorpay==1.4.2
 # Monitoring
 sentry-sdk[fastapi]==1.40.4
 
-# Rate Limiting
-fastapi-limiter==0.1.6
-redis==5.0.1
 
 # Testing
 pytest==7.4.4

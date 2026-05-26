@@ -10,8 +10,11 @@ from app.schemas.quotation import (
     QuotationCreate,
     QuotationResponse,
     QuotationUpdate,
+    WizardDraftSave,
+    WizardDraftResponse,
+    WizardPricingResponse,
 )
-from app.services import quotation_service
+from app.services import quotation_service, catalog_service
 
 router = APIRouter()
 
@@ -135,6 +138,46 @@ async def download_quote_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename=quote-{quote_id}.pdf"},
     )
+
+
+@router.post(
+    "/draft",
+    response_model=WizardDraftResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def save_wizard_draft(
+    payload: WizardDraftSave,
+    db: AsyncSession = Depends(get_tenant_session),
+    ctx: AuthContext = Depends(role_required(["SALES", "MANAGER", "SUPER_ADMIN"])),
+):
+    """Create or update a wizard draft quotation.
+
+    Pass quote_id to update an existing draft; omit it to create a new one.
+    Stores the full wizard state snapshot (dimensions, tier, rooms, materials)
+    so the draft can be resumed at any point.
+    """
+    result = await quotation_service.save_wizard_draft(
+        payload=payload, user_id=ctx.user.id, org_id=ctx.org_id, db=db
+    )
+    return result
+
+
+@router.get(
+    "/wizard-pricing",
+    response_model=WizardPricingResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_wizard_pricing(
+    db: AsyncSession = Depends(get_tenant_session),
+    ctx: AuthContext = Depends(role_required(["BDE", "SALES", "MANAGER", "SUPER_ADMIN"])),
+):
+    """Return catalog-backed pricing map for the quotation wizard.
+
+    Returns per-item, per-package total cost estimates from catalog_pricing_tiers.
+    Used by the wizard to compute Live Cost Summary using real market data.
+    """
+    pricing_map = await catalog_service.get_wizard_pricing(db=db)
+    return WizardPricingResponse(pricing_map=pricing_map)
 
 
 @router.post("/{quote_id}/send", status_code=status.HTTP_200_OK)

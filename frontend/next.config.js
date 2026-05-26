@@ -12,7 +12,7 @@ const nextConfig = {
     return [
       {
         source: '/uploads/:path*',
-        destination: `${process.env.INTERNAL_BACKEND_URL || 'http://backend:8000'}/uploads/:path*`,
+        destination: `${process.env.INTERNAL_BACKEND_URL || 'http://localhost:8000'}/uploads/:path*`,
       },
     ]
   },

@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import Dict, List, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -52,6 +52,15 @@ class QuotationCreate(BaseModel):
     cover_image_url: Optional[str] = None
     valid_until: Optional[datetime] = None
     rooms: List[QuoteRoomCreate] = []
+    # Wizard metadata
+    package_type: Optional[str] = None
+    property_type: Optional[str] = None
+    flat_size_sqft: Optional[float] = None
+    city: Optional[str] = None
+    budget_range: Optional[str] = None
+    floor_plan_url: Optional[str] = None
+    total_amount: Optional[Decimal] = None
+    wizard_state: Optional[dict] = None
 
 
 class QuotationUpdate(BaseModel):
@@ -59,6 +68,37 @@ class QuotationUpdate(BaseModel):
     cover_image_url: Optional[str] = None
     valid_until: Optional[datetime] = None
     status: Optional[QuoteStatus] = None
+
+
+class WizardDraftSave(BaseModel):
+    """Payload for creating or updating a wizard draft. All fields optional except wizard_state."""
+    quote_id: Optional[UUID] = None          # If provided, update existing draft
+    lead_id: Optional[UUID] = None           # Required only when creating a new draft
+    package_type: Optional[str] = None
+    property_type: Optional[str] = None
+    flat_size_sqft: Optional[float] = None
+    city: Optional[str] = None
+    budget_range: Optional[str] = None
+    floor_plan_url: Optional[str] = None
+    total_amount: Optional[Decimal] = None
+    notes: Optional[str] = None
+    wizard_state: dict                        # Full Zustand state snapshot (required)
+
+
+class WizardDraftResponse(BaseModel):
+    quote_id: UUID
+    status: QuoteStatus
+
+    model_config = {"from_attributes": True}
+
+
+class WizardPricingResponse(BaseModel):
+    """Catalog-backed pricing map for the quotation wizard.
+
+    pricing_map keys are wizard item keys (e.g. "wardrobe", "tv_unit").
+    Values are per-package total estimated costs in INR.
+    """
+    pricing_map: Dict[str, Dict[str, float]]
 
 
 class QuotationResponse(BaseModel):

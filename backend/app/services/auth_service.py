@@ -99,21 +99,7 @@ async def authenticate_user(
             ],
         )
 
-    # Main domain login (no tenant_slug) — only platform admins allowed
-    if not user.is_platform_admin:
-        # Non-platform-admin on main domain: redirect hint
-        if memberships:
-            org_slug = memberships[0].organization.slug
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Please login at your workspace: {org_slug}",
-            )
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not a member of any organization",
-        )
-
-    # Build org options (only reached by platform admins now)
+    # Build org options for any logged-in user
     org_options = [
         OrgOption(
             id=m.org_id,
@@ -124,6 +110,16 @@ async def authenticate_user(
         for m in memberships
         if m.organization.is_active
     ]
+
+    # Main domain login (no tenant_slug)
+    if not user.is_platform_admin:
+        # Org user on main domain: auto-select or show org picker (same logic as platform admin)
+        if not memberships:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not a member of any organization",
+            )
+        # Fall through to the shared org selection logic below
 
     selected_org: OrgMembership | None = None
 

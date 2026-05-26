@@ -10,7 +10,7 @@
 
 <!-- Greeting -->
 <p style="margin: 0 0 24px; font-size: 15px; color: #6b7280; text-align: center;">
-    Hi {{ recipient_name }},
+    Hi {{ recipient_name or user_name or 'there' }},
 </p>
 
 <!-- Body Content -->
@@ -21,8 +21,8 @@
 <!-- CTA Button (conditional) -->
 {% if action_url %}
 <div style="text-align: center; margin: 28px 0;">
-    <a href="{{ frontend_url }}{{ action_url }}" class="btn-primary" style="display: inline-block; background-color: #CBB282; color: #0B1120; padding: 14px 36px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">
-        View Details &rarr;
+    <a href="{{ action_url }}" class="btn-primary" style="display: inline-block; background-color: #CBB282; color: #0B1120; padding: 14px 36px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">
+        {{ action_label or 'View Details' }} &rarr;
     </a>
 </div>
 {% endif %}

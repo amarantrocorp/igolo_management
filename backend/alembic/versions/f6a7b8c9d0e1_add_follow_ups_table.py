@@ -15,30 +15,31 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Create enums
-    followup_status = postgresql.ENUM(
-        "PENDING", "COMPLETED", "CANCELLED", "RESCHEDULED",
-        name="followupstatus",
-    )
-    followup_status.create(op.get_bind(), checkfirst=True)
-
-    followup_type = postgresql.ENUM(
-        "CALL", "SITE_VISIT", "MEETING", "EMAIL",
-        name="followuptype",
-    )
-    followup_type.create(op.get_bind(), checkfirst=True)
+    # Use DO blocks — the asyncpg-safe way to do "CREATE TYPE IF NOT EXISTS"
+    op.execute(sa.text("""
+        DO $$ BEGIN
+            CREATE TYPE followupstatus AS ENUM ('PENDING', 'COMPLETED', 'CANCELLED', 'RESCHEDULED');
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END $$;
+    """))
+    op.execute(sa.text("""
+        DO $$ BEGIN
+            CREATE TYPE followuptype AS ENUM ('CALL', 'SITE_VISIT', 'MEETING', 'EMAIL');
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END $$;
+    """))
 
     # Create table
     op.create_table(
         "follow_ups",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
         sa.Column("lead_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("leads.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("type", followup_type, nullable=False),
+        sa.Column("type", postgresql.ENUM('CALL', 'SITE_VISIT', 'MEETING', 'EMAIL', name="followuptype", create_type=False), nullable=False),
         sa.Column("scheduled_date", sa.Date, nullable=False),
         sa.Column("scheduled_time", sa.String(10), nullable=True),
         sa.Column("assigned_to_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=False),
         sa.Column("notes", sa.Text, nullable=True),
-        sa.Column("status", followup_status, nullable=False, server_default="PENDING"),
+        sa.Column("status", postgresql.ENUM('PENDING', 'COMPLETED', 'CANCELLED', 'RESCHEDULED', name="followupstatus", create_type=False), nullable=False, server_default="PENDING"),
         sa.Column("reminder", sa.Boolean, nullable=False, server_default="true"),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("outcome_notes", sa.Text, nullable=True),

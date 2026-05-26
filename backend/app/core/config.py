@@ -9,19 +9,33 @@ class Settings(BaseSettings):
     DEBUG: bool = False
 
     # Database
-    DB_USER: str = "erp_admin"
-    DB_PASSWORD: str = "changeme_strong_password"
-    DB_HOST: str = "db"
+    # Set individual components OR override with SUPABASE_DATABASE_URL directly
+    DB_USER: str = "postgres"
+    DB_PASSWORD: str = "changeme"
+    DB_HOST: str = "localhost"
     DB_PORT: int = 5432
-    DB_NAME: str = "int_design_erp"
+    DB_NAME: str = "postgres"
+    DB_SSL: bool = False  # Set True for Supabase / remote Postgres
+    SUPABASE_DATABASE_URL: str = ""  # Overrides individual DB_* vars when set
 
     @property
     def DATABASE_URL(self) -> str:
-        return f"postgresql+asyncpg://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
+        if self.SUPABASE_DATABASE_URL:
+            return self.SUPABASE_DATABASE_URL
+        url = f"postgresql+asyncpg://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
+        if self.DB_SSL:
+            url += "?ssl=require"
+        return url
 
     @property
     def DATABASE_URL_SYNC(self) -> str:
-        return f"postgresql://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
+        if self.SUPABASE_DATABASE_URL:
+            # Convert asyncpg URL to sync psycopg2-compatible URL
+            return self.SUPABASE_DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")
+        url = f"postgresql://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
+        if self.DB_SSL:
+            url += "?sslmode=require"
+        return url
 
     # JWT
     SECRET_KEY: str = "changeme_generate_a_real_secret_key"
@@ -41,7 +55,9 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""  # Sender address (e.g. noreply@yourdomain.com or onboarding@resend.dev)
     EMAILS_FROM_NAME: str = "IntDesignERP"
+    RESEND_API_KEY: str = ""  # Resend SDK API key
 
     # Frontend
     FRONTEND_URL: str = "http://localhost:3000"
@@ -63,9 +79,6 @@ class Settings(BaseSettings):
     S3_REGION: str = "ap-south-1"
     AWS_ACCESS_KEY_ID: str = ""
     AWS_SECRET_ACCESS_KEY: str = ""
-
-    # Redis
-    REDIS_URL: str = "redis://redis:6379/0"
 
     # Razorpay
     RAZORPAY_KEY_ID: str = ""

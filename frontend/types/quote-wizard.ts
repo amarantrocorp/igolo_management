@@ -125,10 +125,12 @@ export interface WizardRoomDimensions {
 
 export interface WizardSelectedRoom {
   key: string
+  typeKey?: string   // base room type key for catalog/cost lookups (set when key is deduplicated)
   label: string
   dimensions: WizardRoomDimensions
   selectedItemKeys: string[]
   isCustom?: boolean
+  aiAreaSqft?: number | null   // sqft detected by AI floor plan analysis
 }
 
 export interface WizardMaterialSelection {
@@ -161,10 +163,24 @@ export interface WizardCostBreakdown {
 
 export type WizardEntryMode = "scratch" | "upload" | "template" | "reuse" | null
 
+export type DraftSaveStatus = "idle" | "saving" | "saved" | "error"
+
+// Per-item pricing from catalog DB: { BASIC: price, STANDARD: price, ... }
+export type CatalogItemPricing = Partial<Record<"BASIC" | "STANDARD" | "PREMIUM" | "LUXURY", number>>
+// Full map keyed by wizard item key (e.g. "wardrobe", "tv_unit")
+export type CatalogPricingMap = Record<string, CatalogItemPricing>
+
 export interface WizardState {
   currentStep: number // 0 = start, 1-7 = steps
   entryMode: WizardEntryMode
   uploadedLayoutUrl: string | null
+
+  // Draft persistence
+  draftQuoteId: string | null
+  draftSaveStatus: DraftSaveStatus
+
+  // Catalog-backed pricing (loaded from DB on wizard start)
+  catalogPricing: CatalogPricingMap | null
 
   projectDetails: WizardProjectDetails
   rooms: WizardSelectedRoom[]
@@ -176,6 +192,9 @@ export interface WizardState {
 
   // Room Builder data per room
   roomBuilderData: Record<string, RoomBuilderConfig>
+
+  // Active room builder page (null = closed)
+  activeBuilderRoomKey: string | null
 }
 
 // ── Room Builder Types (Category-based BOQ approach) ──
@@ -243,11 +262,90 @@ export interface RoomElectricalPlan {
   notes: string              // "All switches at 4ft height", etc.
 }
 
+// ── Catalog-backed material options for Room Builder ──
+
+export interface RoomMaterialOptionItem {
+  sub_category: string
+  category: string
+  tier: string
+  package_key: "BASIC" | "STANDARD" | "PREMIUM" | "LUXURY"
+  label: string
+  price: number
+  unit: string
+}
+
+export interface RoomMaterialsOptions {
+  boards: RoomMaterialOptionItem[]
+  finishes: RoomMaterialOptionItem[]
+  hardware: RoomMaterialOptionItem[]
+  countertops: RoomMaterialOptionItem[]
+  false_ceilings: RoomMaterialOptionItem[]
+  paints: RoomMaterialOptionItem[]
+}
+
+export type MaterialSlot = keyof RoomMaterialsOptions
+
+export interface RoomMaterialSlotChoice {
+  sub_category: string
+  tier: string
+  package_key: string
+  label: string
+  price: number
+  unit: string
+}
+
+export interface RoomMaterialsChoice {
+  preset?: "BASIC" | "STANDARD" | "PREMIUM" | "LUXURY" | "custom"
+  boards?: RoomMaterialSlotChoice
+  finishes?: RoomMaterialSlotChoice
+  hardware?: RoomMaterialSlotChoice
+  countertops?: RoomMaterialSlotChoice
+  false_ceilings?: RoomMaterialSlotChoice
+  paints?: RoomMaterialSlotChoice
+}
+
 /** Complete Room Builder config */
+/** Persisted snapshot of a single room-builder selection (for accordion restore) */
+export interface RoomBuilderSelection {
+  itemId: string
+  itemName: string
+  variantId: string
+  variantName: string
+  tier: string
+  price: number
+  pricingType: string
+  width: number
+  height: number
+  depth: number
+  qty: number
+  area: number
+  specMaterial: string
+  specMaterialAdj: number
+  specFinish: string
+  specFinishAdj: number
+  specHardware: string
+  specHardwareAdj: number
+  notes: string
+}
+
+export interface RoomAddonSelection {
+  qty: number
+  unitPrice: number
+  label: string
+  kind: string
+}
+
 export interface RoomBuilderConfig {
   items: RoomBuilderItem[]
   electrical: RoomElectricalPlan
   designNotes: string
+  roomMaterials?: RoomMaterialsChoice
+  /** Total price of all selected items (from builder tier pricing) */
+  builderTotal?: number
+  /** Persisted accordion selections keyed by itemId — used to restore state on reopen */
+  builderSelections?: Record<string, RoomBuilderSelection>
+  /** Room-level global add-ons keyed by addon_id */
+  roomAddons?: Record<string, RoomAddonSelection>
 }
 
 // ── Catalog definitions for room-type suggestions ──
@@ -314,6 +412,7 @@ export interface WizardActions {
   // Step 2
   toggleRoom: (key: string, label: string) => void
   selectStandardRooms: () => void
+  remapRoomKey: (oldKey: string, newKey: string, newLabel?: string) => void
   resetRooms: () => void
   updateRoomDimensions: (key: string, dims: Partial<WizardRoomDimensions>) => void
   addCustomRoom: (label: string) => void
@@ -336,9 +435,18 @@ export interface WizardActions {
   // Room Builder
   updateRoomBuilder: (roomKey: string, config: RoomBuilderConfig) => void
   clearRoomBuilder: (roomKey: string) => void
+  openRoomBuilder: (roomKey: string) => void
+  closeRoomBuilder: () => void
 
   // Floor Plan AI
   applyFloorPlanAnalysis: (analysis: FloorPlanAnalysis) => void
+
+  // Draft persistence
+  saveDraft: () => Promise<void>
+  setDraftQuoteId: (id: string) => void
+
+  // Catalog pricing
+  setCatalogPricing: (map: CatalogPricingMap) => void
 
   // Misc
   recalculateCosts: () => void

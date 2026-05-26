@@ -61,6 +61,7 @@ import { FileUpload } from "@/components/ui/file-upload"
 import { useToast } from "@/components/ui/use-toast"
 import { cn, formatCurrency } from "@/lib/utils"
 import { PageHeader } from "@/components/layout/page-header"
+import { CatalogBrowser } from "@/components/catalog/catalog-browser"
 
 const itemSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
@@ -513,6 +514,7 @@ function StockHistoryTab({ item }: { item: Item }) {
 // ---------- Main page ----------
 
 export default function InventoryPage() {
+  const [pageTab, setPageTab] = useState<"stock" | "catalog">("stock")
   const [createOpen, setCreateOpen] = useState(false)
   const [selectedItem, setSelectedItem] = useState<Item | null>(null)
   const [activeTab, setActiveTab] = useState<DetailTab>("details")
@@ -719,7 +721,27 @@ export default function InventoryPage() {
           }
         />
 
-        {lowStockCount > 0 && (
+        {/* Page-level tab bar */}
+        <div className="flex gap-1 border-b border-border">
+          {(["stock", "catalog"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setPageTab(t)}
+              className={cn(
+                "px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors",
+                pageTab === t
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {t === "stock" ? "Stock Items" : "Material Catalog"}
+            </button>
+          ))}
+        </div>
+
+        {pageTab === "catalog" && <CatalogBrowser />}
+
+        {pageTab === "stock" && lowStockCount > 0 && (
           <div className="flex items-center gap-3 rounded-md border border-destructive/50 bg-destructive/5 p-4">
             <AlertTriangle className="h-5 w-5 text-destructive" />
             <div className="flex-1">
@@ -736,7 +758,7 @@ export default function InventoryPage() {
           </div>
         )}
 
-        <div className="flex items-center gap-4">
+        {pageTab === "stock" && <div className="flex items-center gap-4">
           <div className="relative flex-1 max-w-sm">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -756,9 +778,9 @@ export default function InventoryPage() {
               <option key={cat} value={cat}>{cat}</option>
             ))}
           </select>
-        </div>
+        </div>}
 
-        <div className="rounded-md border">
+        {pageTab === "stock" && <div className="rounded-md border">
           <Table>
             <TableHeader>
               {table.getHeaderGroups().map((headerGroup) => (
@@ -805,9 +827,9 @@ export default function InventoryPage() {
               )}
             </TableBody>
           </Table>
-        </div>
+        </div>}
 
-        <div className="flex items-center justify-between">
+        {pageTab === "stock" && <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             Showing {table.getRowModel().rows.length} of {filteredItems.length} item(s)
           </p>
@@ -822,7 +844,7 @@ export default function InventoryPage() {
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
-        </div>
+        </div>}
 
         {/* Item Detail Dialog */}
         <Dialog open={!!selectedItem} onOpenChange={(open) => { if (!open) setSelectedItem(null) }}>

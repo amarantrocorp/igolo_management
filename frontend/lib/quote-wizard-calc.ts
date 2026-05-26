@@ -6,6 +6,7 @@ import type {
   WizardSelectedRoom,
   WizardMaterialSelection,
   RoomItemDefinition,
+  CatalogPricingMap,
 } from "@/types/quote-wizard"
 import {
   ROOM_DEFINITIONS,
@@ -102,8 +103,12 @@ export function findItemDef(
 
 // ── Full Cost Breakdown ──
 
-export function calcCostBreakdown(state: WizardState): WizardCostBreakdown {
+export function calcCostBreakdown(
+  state: WizardState,
+  catalogPricing?: CatalogPricingMap | null,
+): WizardCostBreakdown {
   const pkg = PACKAGES.find((p) => p.key === state.projectDetails.packageType)
+  const pkgKey = (state.projectDetails.packageType || "STANDARD") as "BASIC" | "STANDARD" | "PREMIUM" | "LUXURY"
   const pkgMult = pkg?.priceMultiplier ?? 1
 
   // Base material multipliers (for the "base" = no upgrade scenario)
@@ -116,7 +121,8 @@ export function calcCostBreakdown(state: WizardState): WizardCostBreakdown {
   let hardwareUpgrade = 0
 
   for (const room of state.rooms) {
-    const roomDef = ROOM_DEFINITIONS.find((r) => r.key === room.key)
+    const lookupKey = room.typeKey ?? room.key
+    const roomDef = ROOM_DEFINITIONS.find((r) => r.key === lookupKey)
     if (!roomDef) continue
 
     const mats = state.materials.applyToAll
@@ -131,17 +137,26 @@ export function calcCostBreakdown(state: WizardState): WizardCostBreakdown {
       const itemDef = roomDef.items.find((i) => i.key === itemKey)
       if (!itemDef) continue
 
-      const qty = calcQuantity(itemDef.quantityFormula, room.dimensions)
-      if (qty <= 0) continue
+      // Use catalog total price if available; otherwise fall back to dimension formula
+      const catalogPrice = catalogPricing?.[itemKey]?.[pkgKey]
+      let itemBase: number
+      let itemWithMats: number
 
-      const rawBase = itemDef.baseRatePerUnit * qty * pkgMult
+      if (catalogPrice != null && catalogPrice > 0) {
+        // Catalog prices are total estimates; apply material multipliers on top
+        itemBase = Math.round(catalogPrice * baseWoodMult * baseFinishMult)
+        itemWithMats = Math.round(catalogPrice * woodMult * finishMult)
+      } else {
+        // Fallback: dimension-based formula with package multiplier
+        const qty = calcQuantity(itemDef.quantityFormula, room.dimensions)
+        if (qty <= 0) continue
 
-      // Base cost uses standard material rates
-      const itemBase = Math.round(rawBase * baseWoodMult * baseFinishMult)
+        const rawBase = itemDef.baseRatePerUnit * qty * pkgMult
+        itemBase = Math.round(rawBase * baseWoodMult * baseFinishMult)
+        itemWithMats = Math.round(rawBase * woodMult * finishMult)
+      }
+
       baseCost += itemBase
-
-      // Material upgrade = difference from selected materials vs base
-      const itemWithMats = Math.round(rawBase * woodMult * finishMult)
       materialUpgrade += itemWithMats - itemBase
 
       // Hardware upgrade = percentage uplift on base
@@ -193,7 +208,7 @@ export function buildQuotePayload(state: WizardState) {
   const hwMult = getMaterialMultiplier("hardware", mats.hardware)
 
   const rooms = state.rooms.map((room) => {
-    const roomDef = ROOM_DEFINITIONS.find((r) => r.key === room.key)
+    const roomDef = ROOM_DEFINITIONS.find((r) => r.key === (room.typeKey ?? room.key))
     const roomMats = state.materials.applyToAll
       ? state.materials.global
       : (state.materials.perRoom[room.key] ?? state.materials.global)
@@ -314,6 +329,21 @@ export function buildQuotePayload(state: WizardState) {
         }
       }
 
+      // Material palette summary
+      const mats = cfg.roomMaterials
+      if (mats && Object.keys(mats).some((k) => k !== "preset")) {
+        const matParts: string[] = []
+        if (mats.boards) matParts.push(`Board: ${mats.boards.sub_category} (${mats.boards.tier})`)
+        if (mats.finishes) matParts.push(`Finish: ${mats.finishes.sub_category} (${mats.finishes.tier})`)
+        if (mats.hardware) matParts.push(`HW: ${mats.hardware.sub_category} (${mats.hardware.tier})`)
+        if (mats.countertops) matParts.push(`Countertop: ${mats.countertops.sub_category} (${mats.countertops.tier})`)
+        if (mats.false_ceilings) matParts.push(`F.Ceiling: ${mats.false_ceilings.sub_category} (${mats.false_ceilings.tier})`)
+        if (mats.paints) matParts.push(`Paint: ${mats.paints.sub_category} (${mats.paints.tier})`)
+        if (matParts.length > 0) {
+          noteParts.push(`  [MATERIALS] ${matParts.join(" | ")}`)
+        }
+      }
+
       // Electrical summary
       const el = cfg.electrical
       const elParts: string[] = []
@@ -339,9 +369,22 @@ export function buildQuotePayload(state: WizardState) {
     }
   }
 
+  const breakdown = calcCostBreakdown(state, state.catalogPricing)
+
   return {
     lead_id: state.projectDetails.leadId,
     notes: noteParts.join("\n"),
     rooms,
+    // Wizard metadata — stored in dedicated columns for reporting
+    package_type: state.projectDetails.packageType || null,
+    property_type: state.projectDetails.propertyType || null,
+    flat_size_sqft: state.projectDetails.flatSizeSqft
+      ? parseFloat(state.projectDetails.flatSizeSqft) || null
+      : null,
+    city: state.projectDetails.city || null,
+    budget_range: state.projectDetails.budgetRange || null,
+    floor_plan_url: state.uploadedLayoutUrl || null,
+    total_amount: breakdown.finalAmount,
+    wizard_state: state,
   }
 }

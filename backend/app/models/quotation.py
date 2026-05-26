@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, List, Optional
 
 from sqlalchemy import DateTime, Enum, Float, ForeignKey, Integer, Numeric, String, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TenantMixin, TimestampMixin, UUIDMixin
@@ -44,6 +44,16 @@ class Quotation(Base, UUIDMixin, TimestampMixin, TenantMixin):
     )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     cover_image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+    # Wizard metadata — stored so drafts can be resumed and reporting works
+    package_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    property_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    flat_size_sqft: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    budget_range: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    floor_plan_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    # Full Zustand wizard state snapshot — allows draft resume
+    wizard_state: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     created_by_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )

@@ -3,57 +3,41 @@
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useQuoteWizardStore } from "@/store/quote-wizard-store"
+import { useCatalogPricing } from "@/hooks/use-catalog-pricing"
 import { WizardStepper } from "./wizard-stepper"
-import { WizardSidebar } from "./wizard-sidebar"
 import { StartScreen } from "./start-screen"
 import StepProject from "./steps/step-project"
 import StepRooms from "./steps/step-rooms"
 import StepItems from "./steps/step-items"
-import { StepMaterials } from "./steps/step-materials"
-import { StepAddons } from "./steps/step-addons"
-import { StepPricing } from "./steps/step-pricing"
 import { StepGenerate } from "./steps/step-generate"
+import RoomBuilderPage from "./room-builder-modal"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/components/ui/use-toast"
 import {
   ArrowLeft,
   ArrowRight,
-  Lightbulb,
+  Check,
+  Loader2,
   Save,
 } from "lucide-react"
 
 function StepContent({ step }: { step: number }) {
   switch (step) {
-    case 0:
-      return <StartScreen />
-    case 1:
-      return <StepProject />
-    case 2:
-      return <StepRooms />
-    case 3:
-      return <StepItems />
-    case 4:
-      return <StepMaterials />
-    case 5:
-      return <StepAddons />
-    case 6:
-      return <StepPricing />
-    case 7:
-      return <StepGenerate />
-    default:
-      return null
+    case 0: return <StartScreen />
+    case 1: return <StepProject />
+    case 2: return <StepRooms />
+    case 3: return <StepItems />
+    case 4: return <StepGenerate />
+    default: return null
   }
 }
 
 const STEP_TITLES = [
   "",
-  "Step 1 of 7 \u2014 Auto-calculate scope, quantity, and pricing",
-  "Step 2 of 7 \u2014 Auto-calculate scope, quantity, and pricing",
-  "Step 3 of 7 \u2014 Auto-calculate scope, quantity, and pricing",
-  "Step 4 of 7 \u2014 Auto-calculate scope, quantity, and pricing",
-  "Step 5 of 7 \u2014 Auto-calculate scope, quantity, and pricing",
-  "Step 6 of 7 \u2014 Auto-calculate scope, quantity, and pricing",
-  "Step 7 of 7 \u2014 Auto-calculate scope, quantity, and pricing",
+  "Step 1 of 4 — Client & project details",
+  "Step 2 of 4 — Select rooms to design",
+  "Step 3 of 4 — Configure rooms with Room Builder",
+  "Step 4 of 4 — Review & export final quotation",
 ]
 
 export function WizardShell() {
@@ -65,7 +49,23 @@ export function WizardShell() {
     nextStep,
     prevStep,
     resetWizard,
+    activeBuilderRoomKey,
+    closeRoomBuilder,
+    rooms,
+    roomBuilderData,
+    updateRoomBuilder,
+    saveDraft,
+    draftSaveStatus,
+    setCatalogPricing,
   } = useQuoteWizardStore()
+
+  const { data: pricingData } = useCatalogPricing()
+
+  useEffect(() => {
+    if (pricingData?.pricing_map) {
+      setCatalogPricing(pricingData.pricing_map)
+    }
+  }, [pricingData, setCatalogPricing])
 
   function handleNextClick() {
     const s = useQuoteWizardStore.getState()
@@ -90,29 +90,47 @@ export function WizardShell() {
       }
     }
     if (s.currentStep === 3) {
-      const hasItems = s.rooms.some((r) => r.selectedItemKeys.length > 0)
-      if (!hasItems) {
-        toast({ title: "Required", description: "Select at least one item" })
-        return
-      }
-    }
-    if (s.currentStep === 6) {
-      const d = Number(s.discount.flatPercent)
-      if (d < 0 || d > 100) {
-        toast({ title: "Invalid", description: "Discount must be between 0% and 100%" })
+      const hasConfig = s.rooms.some(
+        (r) => r.selectedItemKeys.length > 0 || !!s.roomBuilderData[r.key]
+      )
+      if (!hasConfig) {
+        toast({
+          title: "Configure at least one room",
+          description: "Open Room Builder for any room to add items and pricing.",
+        })
         return
       }
     }
     nextStep()
+    if (s.currentStep >= 1) saveDraft()
   }
 
-  // Reset wizard on mount
   useEffect(() => {
     resetWizard()
   }, [resetWizard])
 
   const isStartScreen = currentStep === 0
-  const isLastStep = currentStep === 7
+  const isLastStep = currentStep === 4
+
+  // ── Room Builder full-page takeover ──
+  if (activeBuilderRoomKey) {
+    const activeRoom = rooms.find((r) => r.key === activeBuilderRoomKey)
+    if (activeRoom) {
+      return (
+        <div className="-m-6 overflow-hidden" style={{ height: "calc(100vh - 4rem)" }}>
+          <RoomBuilderPage
+            room={activeRoom}
+            initialConfig={roomBuilderData[activeBuilderRoomKey]}
+            onSave={(config) => {
+              updateRoomBuilder(activeBuilderRoomKey, config)
+              closeRoomBuilder()
+            }}
+            onClose={closeRoomBuilder}
+          />
+        </div>
+      )
+    }
+  }
 
   return (
     <div className="min-h-[calc(100vh-4rem)]">
@@ -123,11 +141,8 @@ export function WizardShell() {
             variant="ghost"
             size="icon"
             onClick={() => {
-              if (currentStep > 0) {
-                prevStep()
-              } else {
-                router.push("/dashboard/sales/quotes")
-              }
+              if (currentStep > 0) prevStep()
+              else router.push("/dashboard/sales/quotes")
             }}
           >
             <ArrowLeft className="h-5 w-5" />
@@ -142,16 +157,25 @@ export function WizardShell() {
 
         <div className="flex items-center gap-2">
           {!isStartScreen && (
-            <>
-              <Button variant="outline" size="sm" disabled>
-                <Lightbulb className="mr-2 h-4 w-4" />
-                Advanced Mode
-              </Button>
-              <Button variant="outline" size="sm" disabled>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={draftSaveStatus === "saving"}
+              onClick={() => saveDraft()}
+            >
+              {draftSaveStatus === "saving" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {draftSaveStatus === "saved" && <Check className="mr-2 h-4 w-4 text-green-600" />}
+              {draftSaveStatus !== "saving" && draftSaveStatus !== "saved" && (
                 <Save className="mr-2 h-4 w-4" />
-                Save Draft
-              </Button>
-            </>
+              )}
+              {draftSaveStatus === "saving"
+                ? "Saving…"
+                : draftSaveStatus === "saved"
+                  ? "Saved"
+                  : draftSaveStatus === "error"
+                    ? "Save Failed"
+                    : "Save Draft"}
+            </Button>
           )}
         </div>
       </div>
@@ -163,23 +187,18 @@ export function WizardShell() {
         </div>
       )}
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <div className="flex">
-        {/* Content */}
-        <div className={`flex-1 ${!isStartScreen && !isLastStep ? "min-w-0" : ""}`}>
+        <div className="flex-1 min-w-0">
           <div className={`mx-auto ${isStartScreen ? "max-w-3xl py-12" : "max-w-4xl p-6"}`}>
             <StepContent step={currentStep} />
           </div>
 
-          {/* Footer Navigation */}
+          {/* Footer Nav */}
           {!isStartScreen && (
             <div className="sticky bottom-0 border-t bg-white px-6 py-3">
               <div className="mx-auto flex max-w-4xl items-center justify-between">
-                <Button
-                  variant="outline"
-                  onClick={prevStep}
-                  disabled={currentStep <= 1}
-                >
+                <Button variant="outline" onClick={prevStep} disabled={currentStep <= 1}>
                   Previous
                 </Button>
                 {!isLastStep && (
@@ -192,13 +211,6 @@ export function WizardShell() {
             </div>
           )}
         </div>
-
-        {/* Sidebar */}
-        {!isStartScreen && (
-          <div className="hidden xl:block">
-            <WizardSidebar />
-          </div>
-        )}
       </div>
     </div>
   )

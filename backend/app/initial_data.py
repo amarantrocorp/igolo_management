@@ -51,6 +51,7 @@ async def seed_super_admin():
             full_name="System Administrator",
             role=UserRole.SUPER_ADMIN,
             is_active=True,
+            is_platform_admin=True,
         )
         db.add(admin)
         await db.commit()

@@ -308,6 +308,21 @@ function MembersTab() {
     },
   })
 
+  const resendInviteMutation = useMutation({
+    mutationFn: async (id: string) => api.post(`/org/invitations/${id}/resend`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["org-pending-invites"] })
+      toast({ title: "Invitation resent", description: "A reminder email has been sent." })
+    },
+    onError: (err: any) => {
+      toast({
+        title: "Error",
+        description: err?.response?.data?.detail ?? "Failed to resend invitation.",
+        variant: "destructive",
+      })
+    },
+  })
+
   const inviteMutation = useMutation({
     mutationFn: async (data: { email: string; role: string }) =>
       (await api.post("/org/invite", data)).data,
@@ -453,16 +468,26 @@ function MembersTab() {
                         </p>
                       </div>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-destructive hover:text-destructive"
-                      onClick={() => cancelInviteMutation.mutate(invite.id)}
-                      disabled={cancelInviteMutation.isPending}
-                    >
-                      <X className="h-4 w-4 mr-1" />
-                      Cancel
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => resendInviteMutation.mutate(invite.id)}
+                        disabled={resendInviteMutation.isPending}
+                      >
+                        Resend
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => cancelInviteMutation.mutate(invite.id)}
+                        disabled={cancelInviteMutation.isPending}
+                      >
+                        <X className="h-4 w-4 mr-1" />
+                        Cancel
+                      </Button>
+                    </div>
                   </div>
                 )
               })}

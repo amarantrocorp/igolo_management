@@ -175,8 +175,8 @@ async def invite_member(
             detail="This user is already a member of the organization"
         )
 
-    # Check for pending invitation
-    existing_inv = await db.execute(
+    # Check for pending invitation — if one exists, update and resend instead of rejecting
+    existing_inv_result = await db.execute(
         select(OrgInvitation).where(
             OrgInvitation.org_id == org_id,
             OrgInvitation.email == email,
@@ -184,32 +184,35 @@ async def invite_member(
             OrgInvitation.expires_at > datetime.now(timezone.utc),
         )
     )
-    if existing_inv.scalar_one_or_none():
-        raise BadRequestException(
-            detail="A pending invitation already exists for this email"
-        )
+    existing = existing_inv_result.scalar_one_or_none()
 
     token = secrets.token_urlsafe(32)
     expires_at = datetime.now(timezone.utc) + timedelta(days=7)
 
-    invitation = OrgInvitation(
-        org_id=org_id,
-        email=email,
-        role=role,
-        token=token,
-        expires_at=expires_at,
-        invited_by=invited_by,
-    )
-    db.add(invitation)
-    await db.commit()
-    await db.refresh(invitation)
+    if existing:
+        # Refresh the existing invitation rather than creating a duplicate
+        existing.token = token
+        existing.expires_at = expires_at
+        existing.role = role
+        existing.invited_by = invited_by
+        await db.commit()
+        await db.refresh(existing)
+        invitation = existing
+    else:
+        invitation = OrgInvitation(
+            org_id=org_id,
+            email=email,
+            role=role,
+            token=token,
+            expires_at=expires_at,
+            invited_by=invited_by,
+        )
+        db.add(invitation)
+        await db.commit()
+        await db.refresh(invitation)
 
-    # Build invite link — ALWAYS use the main domain (not subdomain)
-    # The user has no account yet, so subdomain auth context doesn't exist
-    # After accepting, they'll be redirected to their tenant subdomain on login
-    protocol = "https" if "localhost" not in settings.BASE_DOMAIN else "http"
-    main_domain = settings.BASE_DOMAIN
-    invite_link = f"{protocol}://{main_domain}/accept-invite?token={token}"
+    # Build invite link using FRONTEND_URL so localhost:3000 works correctly
+    invite_link = f"{settings.FRONTEND_URL}/accept-invite?token={token}"
     send_email_fire_and_forget(
         subject=f"You're invited to join {org.name} on IntDesign ERP",
         email_to=email,
@@ -257,6 +260,44 @@ async def cancel_invitation(org_id: UUID, invitation_id: UUID, db: AsyncSession)
         raise NotFoundException(detail="Invitation not found or already accepted")
     await db.delete(invitation)
     await db.commit()
+
+
+async def resend_invitation(org_id: UUID, invitation_id: UUID, db: AsyncSession) -> None:
+    """Resend the invitation email and extend expiry by 7 days."""
+    result = await db.execute(
+        select(OrgInvitation).where(
+            OrgInvitation.id == invitation_id,
+            OrgInvitation.org_id == org_id,
+            OrgInvitation.accepted == False,
+        )
+    )
+    invitation = result.scalar_one_or_none()
+    if not invitation:
+        raise NotFoundException(detail="Invitation not found or already accepted")
+
+    org = await get_org_settings(org_id, db)
+
+    # Extend expiry
+    invitation.expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    await db.commit()
+
+    invite_link = f"{settings.FRONTEND_URL}/accept-invite?token={invitation.token}"
+    send_email_fire_and_forget(
+        subject=f"Reminder: You're invited to join {org.name} on IntDesign ERP",
+        email_to=invitation.email,
+        template_name="generic_notification.html",
+        template_data={
+            "subject": f"Reminder: Invitation to join {org.name}",
+            "user_name": invitation.email.split("@")[0],
+            "body": (
+                f"This is a reminder that you have been invited to join "
+                f"<strong>{org.name}</strong> as a <strong>{invitation.role}</strong>. "
+                f"Click the button below to accept. This link expires in 7 days."
+            ),
+            "action_url": invite_link,
+            "action_label": "Accept Invitation",
+        },
+    )
 
 
 # ── Invite Info & Acceptance ──

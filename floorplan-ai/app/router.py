@@ -24,10 +24,28 @@ async def analyze(request: AnalyzeRequest):
     """Analyze a floor plan image and extract room information."""
     provider = settings.AI_PROVIDER.lower()
 
+    if provider == "nvidia" and not settings.NVIDIA_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="NVIDIA NIM is not configured. Set NVIDIA_API_KEY.",
+        )
+
     if provider == "gemini" and not settings.GEMINI_API_KEY:
         raise HTTPException(
             status_code=503,
-            detail="Floor plan analysis is not configured. Set GEMINI_API_KEY or switch AI_PROVIDER to 'ollama'.",
+            detail="Floor plan analysis is not configured. Set GEMINI_API_KEY or switch AI_PROVIDER to 'openrouter', 'huggingface' or 'ollama'.",
+        )
+
+    if provider == "openrouter" and not settings.OPENROUTER_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="OpenRouter is not configured. Set OPENROUTER_API_KEY.",
+        )
+
+    if provider == "huggingface" and not settings.HUGGINGFACE_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Hugging Face is not configured. Set HUGGINGFACE_API_KEY.",
         )
 
     if provider == "ollama" and not settings.OLLAMA_BASE_URL:

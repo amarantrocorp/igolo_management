@@ -97,6 +97,19 @@ async def cancel_invitation(
     )
 
 
+@router.post("/invitations/{invitation_id}/resend", status_code=status.HTTP_200_OK)
+async def resend_invitation(
+    invitation_id: UUID,
+    ctx: AuthContext = Depends(_super_admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """Resend an invitation email. Only SUPER_ADMIN."""
+    await org_service.resend_invitation(
+        org_id=ctx.org_id, invitation_id=invitation_id, db=db
+    )
+    return {"message": "Invitation resent"}
+
+
 @router.delete("/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_member(
     user_id: UUID,

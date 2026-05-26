@@ -22,7 +22,12 @@ export default function DashboardShell({
   }, [])
 
   useEffect(() => {
-    if (mounted && (!token || !user || !activeOrgId)) {
+    if (mounted && (!token || !user)) {
+      router.push("/login")
+      return
+    }
+    // Platform admins have no org — only redirect if non-admin lacks org
+    if (mounted && token && user && !user.is_platform_admin && !activeOrgId) {
       router.push("/login")
     }
   }, [mounted, token, user, activeOrgId, router])
@@ -34,7 +39,7 @@ export default function DashboardShell({
     }
   }, [mounted, user, pathname, router])
 
-  if (!mounted || !token || !user || !activeOrgId) {
+  if (!mounted || !token || !user || (!user.is_platform_admin && !activeOrgId)) {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />

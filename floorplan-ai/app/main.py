@@ -30,12 +30,20 @@ app.include_router(router)
 @app.get("/health")
 async def health():
     provider = settings.AI_PROVIDER.lower()
-    model = settings.GEMINI_MODEL if provider == "gemini" else settings.OLLAMA_MODEL
-
-    configured = False
     if provider == "gemini":
+        model = settings.GEMINI_MODEL
         configured = bool(settings.GEMINI_API_KEY)
-    elif provider == "ollama":
+    elif provider == "nvidia":
+        model = settings.NVIDIA_MODEL
+        configured = bool(settings.NVIDIA_API_KEY)
+    elif provider == "openrouter":
+        model = settings.OPENROUTER_MODEL
+        configured = bool(settings.OPENROUTER_API_KEY)
+    elif provider == "huggingface":
+        model = settings.HUGGINGFACE_MODEL
+        configured = bool(settings.HUGGINGFACE_API_KEY)
+    else:
+        model = settings.OLLAMA_MODEL
         configured = bool(settings.OLLAMA_BASE_URL)
 
     return {

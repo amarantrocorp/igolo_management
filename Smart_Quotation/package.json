@@ -1,0 +1,31 @@
+{
+  "name": "smart-quotation",
+  "version": "1.0.0",
+  "description": "A React application for displaying and managing quotes.",
+  "main": "src/main.tsx",
+  "scripts": {
+    "dev": "vite",
+    "start": "vite",
+    "build": "vite build",
+    "serve": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0",
+    "react-router-dom": "^7.15.0",
+    "typescript": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.0.0",
+    "@types/react-dom": "^18.0.0",
+    "@vitejs/plugin-react": "^6.0.1",
+    "vite": "^8.0.12"
+  },
+  "keywords": [
+    "react",
+    "quotes",
+    "quotation"
+  ],
+  "author": "Your Name",
+  "license": "MIT"
+}

@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useAuthStore } from "@/store/auth-store"
 import { cn } from "@/lib/utils"
 import { Separator } from "@/components/ui/separator"
-import type { UserRole } from "@/types"
+import type { UserRole, UserWithOrg } from "@/types"
 import api from "@/lib/api"
 import {
   LayoutDashboard,
@@ -219,7 +219,10 @@ export default function Sidebar() {
 
   if (!user) return null
 
-  const effectiveRole = roleInOrg ?? user.role
+  const effectiveRole: UserRole | undefined =
+    user.is_platform_admin
+      ? "SUPER_ADMIN"
+      : (roleInOrg ?? (user as UserWithOrg).role_in_org ?? user.role) as UserRole | undefined
   const inventoryEnabled = orgSettings?.inventory_enabled ?? true
 
   const allSections = user.is_platform_admin

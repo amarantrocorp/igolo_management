@@ -8,7 +8,6 @@ project wallet is credited immediately (CLEARED status).
 from decimal import Decimal
 from uuid import UUID
 
-import razorpay
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -24,8 +23,9 @@ from app.models.project import Project
 from sqlalchemy import select
 
 
-def get_razorpay_client() -> razorpay.Client:
+def get_razorpay_client():
     """Return an authenticated Razorpay client instance."""
+    import razorpay  # lazy import — avoids pkg_resources crash when not configured
     if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
         raise BadRequestException(
             detail="Razorpay is not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET."

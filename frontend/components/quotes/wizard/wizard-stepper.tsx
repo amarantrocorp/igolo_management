@@ -5,11 +5,8 @@ import { Check, ChevronRight } from "lucide-react"
 const STEPS = [
   { num: 1, label: "Project" },
   { num: 2, label: "Rooms" },
-  { num: 3, label: "Items" },
-  { num: 4, label: "Materials" },
-  { num: 5, label: "Add-ons" },
-  { num: 6, label: "Pricing" },
-  { num: 7, label: "Generate" },
+  { num: 3, label: "Configure" },
+  { num: 4, label: "Quotation" },
 ]
 
 interface WizardStepperProps {

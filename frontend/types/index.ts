@@ -79,8 +79,8 @@ export interface LoginResponse {
 }
 
 export interface UserWithOrg extends User {
-  active_org_id: string
-  role_in_org: UserRole
+  active_org_id?: string | null
+  role_in_org?: UserRole | null
   organizations: OrgMembership[]
 }
 

@@ -12,6 +12,7 @@ Igolo Interior ERP manages the complete project lifecycle: **Lead > Quotation > 
 
 | # | Document | Description |
 |---|----------|-------------|
+| 00 | [Beginner Guide](./00-beginner-guide.md) | Plain-English explanation of the full application, roles, and business flow from lead to handover |
 | 01 | [Getting Started](./01-getting-started.md) | System overview, architecture, tech stack, and local development setup |
 
 ### Core Modules
@@ -38,6 +39,7 @@ Igolo Interior ERP manages the complete project lifecycle: **Lead > Quotation > 
 
 ## Quick Links
 
+- **Completely new and confused by the terms?** Start with the [Beginner Guide](./00-beginner-guide.md)
 - **New to Igolo?** Start with the [Getting Started](./01-getting-started.md) guide
 - **Setting up for development?** See [Deployment - Local Development Setup](./11-deployment.md#local-development-setup)
 - **Need the API docs?** Jump to the [API Reference](./12-api-reference.md)

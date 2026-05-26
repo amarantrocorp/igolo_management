@@ -283,7 +283,10 @@ The Super Admin can then:
 
 | Variable | Default | Description |
 |---|---|---|
-| `AI_PROVIDER` | `gemini` | AI provider: `gemini` or `ollama` |
+| `AI_PROVIDER` | `gemini` | AI provider: `gemini`, `huggingface`, or `ollama` |
+| `HUGGINGFACE_API_KEY` | (empty) | Hugging Face token with Inference Providers permission |
+| `HUGGINGFACE_MODEL` | `Qwen/Qwen2.5-VL-7B-Instruct` | Hugging Face vision-language model |
+| `HUGGINGFACE_BASE_URL` | `https://router.huggingface.co/v1` | Hugging Face OpenAI-compatible router URL |
 | `GEMINI_API_KEY` | (empty) | Google Gemini API key |
 | `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model name |
 | `OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama server URL |

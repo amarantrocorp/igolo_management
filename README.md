@@ -137,9 +137,12 @@ python -m venv venv
 source venv/bin/activate
 
 pip install -r requirements.txt
+cp .env.example .env
 
 uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
 ```
+
+Set `AI_PROVIDER=huggingface` in `floorplan-ai/.env` and add your `HUGGINGFACE_API_KEY` if you want to skip Ollama.
 
 ---
 
@@ -268,7 +271,7 @@ docker compose down -v
 | Auth | JWT (access + refresh tokens), RBAC |
 | PDF Generation | WeasyPrint + Jinja2 |
 | File Storage | AWS S3 |
-| AI | Google Gemini / Ollama (floor plan analysis) |
+| AI | Google Gemini / Hugging Face / Ollama (floor plan analysis) |
 
 ---
 

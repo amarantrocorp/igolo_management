@@ -341,9 +341,10 @@ The ERP includes an AI-powered floor plan analyzer that extracts room layouts, d
 
 ### Architecture
 
-The floor plan analyzer runs as a **separate microservice** (`floorplan-ai/`) communicating with the main backend. It supports two AI providers:
+The floor plan analyzer runs as a **separate microservice** (`floorplan-ai/`) communicating with the main backend. It supports three AI providers:
 
 - **Google Gemini** (recommended for production) -- fast, accurate, cloud-hosted.
+- **Hugging Face Inference Providers** -- cloud-hosted vision models using an HF API token.
 - **Ollama** (for local development) -- runs locally, no API key needed, but slower and less accurate.
 
 ### Configuration
@@ -352,7 +353,12 @@ In the `floorplan-ai/.env`:
 
 ```env
 # Provider selection
-AI_PROVIDER=gemini          # "gemini" or "ollama"
+AI_PROVIDER=huggingface     # "gemini", "huggingface", or "ollama"
+
+# Hugging Face settings
+HUGGINGFACE_API_KEY=hf_your_token_here
+HUGGINGFACE_MODEL=Qwen/Qwen2.5-VL-7B-Instruct
+HUGGINGFACE_BASE_URL=https://router.huggingface.co/v1
 
 # Gemini settings
 GEMINI_API_KEY=your_gemini_api_key
@@ -371,6 +377,9 @@ REQUEST_TIMEOUT=300
 | Variable | Description | Default |
 |---|---|---|
 | `AI_PROVIDER` | Which AI backend to use. | `gemini` |
+| `HUGGINGFACE_API_KEY` | Hugging Face token with Inference Providers permission. | (empty -- required if provider is `huggingface`) |
+| `HUGGINGFACE_MODEL` | Hugging Face vision-language model name. | `Qwen/Qwen2.5-VL-7B-Instruct` |
+| `HUGGINGFACE_BASE_URL` | Hugging Face OpenAI-compatible router URL. | `https://router.huggingface.co/v1` |
 | `GEMINI_API_KEY` | Google AI Studio API key. Get one at https://aistudio.google.com/apikey. | (empty -- required if provider is `gemini`) |
 | `GEMINI_MODEL` | Gemini model name. | `gemini-2.0-flash` |
 | `OLLAMA_BASE_URL` | URL where Ollama is running. Inside Docker, use `host.docker.internal`. | `http://host.docker.internal:11434` |

@@ -19,6 +19,26 @@ interface FileUploadProps {
   className?: string
 }
 
+function getBackendOrigin() {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1"
+
+  try {
+    const url = new URL(apiUrl)
+    return `${url.protocol}//${url.host}`
+  } catch {
+    return "http://localhost:8000"
+  }
+}
+
+function getPreviewUrl(value?: string | null) {
+  if (!value) return null
+  if (/^https?:\/\//i.test(value)) return value
+  if (value.startsWith("/uploads/")) {
+    return `${getBackendOrigin()}${value}`
+  }
+  return value
+}
+
 export function FileUpload({
   value,
   onChange,
@@ -35,6 +55,7 @@ export function FileUpload({
   const [progress, setProgress] = useState(0)
   const [dragOver, setDragOver] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const previewUrl = getPreviewUrl(value)
 
   const isImage = value && /\.(jpg|jpeg|png|webp|gif)$/i.test(value)
   const isPdf = value && /\.pdf$/i.test(value)
@@ -117,7 +138,7 @@ export function FileUpload({
           <div className="relative">
             {isImage ? (
               <img
-                src={value}
+                src={previewUrl || value || undefined}
                 alt="Upload"
                 className="h-12 w-12 rounded-full object-cover border"
               />
@@ -174,7 +195,7 @@ export function FileUpload({
           <div className="flex items-center gap-3">
             {isImage ? (
               <img
-                src={value}
+                src={previewUrl || value || undefined}
                 alt="Preview"
                 className="h-20 w-20 rounded-md object-cover border"
               />

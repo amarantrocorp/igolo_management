@@ -1,14 +1,15 @@
 import { create } from "zustand"
+import api from "@/lib/api"
 import type {
   WizardState,
   WizardActions,
   WizardEntryMode,
-  WizardProjectDetails,
   WizardRoomDimensions,
   WizardMaterialSelection,
   WizardSelectedRoom,
   PropertyType,
   FloorPlanAnalysis,
+  CatalogPricingMap,
 } from "@/types/quote-wizard"
 import {
   ROOM_DEFINITIONS,
@@ -66,6 +67,10 @@ function emptyState(): WizardState {
       finalAmount: 0,
     },
     roomBuilderData: {},
+    activeBuilderRoomKey: null,
+    draftQuoteId: null,
+    draftSaveStatus: "idle",
+    catalogPricing: null,
   }
 }
 
@@ -75,11 +80,16 @@ export const useQuoteWizardStore = create<WizardState & WizardActions>(
 
     // ── Navigation ──
 
-    goToStep: (step) => set({ currentStep: step }),
+    goToStep: (step) => {
+      set({ currentStep: step })
+      if (step >= 4) get().recalculateCosts()
+    },
 
     nextStep: () => {
       const s = get()
-      set({ currentStep: Math.min(s.currentStep + 1, 7) })
+      const next = Math.min(s.currentStep + 1, 7)
+      set({ currentStep: next })
+      if (next >= 4) get().recalculateCosts()
     },
 
     prevStep: () => {
@@ -131,17 +141,11 @@ export const useQuoteWizardStore = create<WizardState & WizardActions>(
           return { rooms: s.rooms.filter((r) => r.key !== key) }
         }
 
-        // Auto-select recommended items for new room
-        const roomDef = ROOM_DEFINITIONS.find((r) => r.key === key)
-        const recommendedItems = roomDef?.items
-          .filter((i) => i.tier === "RECOMMENDED")
-          .map((i) => i.key) ?? []
-
         const newRoom: WizardSelectedRoom = {
           key,
           label,
           dimensions: { ...DEFAULT_DIMS },
-          selectedItemKeys: recommendedItems,
+          selectedItemKeys: [],
         }
         return { rooms: [...s.rooms, newRoom] }
       })
@@ -162,15 +166,11 @@ export const useQuoteWizardStore = create<WizardState & WizardActions>(
           const roomDef = ROOM_DEFINITIONS.find((r) => r.key === key)
           if (!roomDef) continue
 
-          const recommendedItems = roomDef.items
-            .filter((i) => i.tier === "RECOMMENDED")
-            .map((i) => i.key)
-
           newRooms.push({
             key,
             label: roomDef.label,
             dimensions: { ...DEFAULT_DIMS },
-            selectedItemKeys: recommendedItems,
+            selectedItemKeys: [],
           })
         }
         return { rooms: newRooms }
@@ -206,6 +206,24 @@ export const useQuoteWizardStore = create<WizardState & WizardActions>(
           },
         ],
       }))
+    },
+
+    remapRoomKey: (oldKey, newKey, newLabel) => {
+      set((s) => {
+        const rooms = s.rooms.map((r) =>
+          r.key === oldKey ? { ...r, key: newKey, label: newLabel ?? r.label } : r
+        )
+        const roomBuilderData = { ...s.roomBuilderData }
+        if (oldKey in roomBuilderData) {
+          roomBuilderData[newKey] = roomBuilderData[oldKey]
+          delete roomBuilderData[oldKey]
+        }
+        return {
+          rooms,
+          roomBuilderData,
+          ...(s.activeBuilderRoomKey === oldKey ? { activeBuilderRoomKey: newKey } : {}),
+        }
+      })
     },
 
     // ── Step 3: Items ──
@@ -308,11 +326,26 @@ export const useQuoteWizardStore = create<WizardState & WizardActions>(
       })
     },
 
+    openRoomBuilder: (roomKey) => set({ activeBuilderRoomKey: roomKey }),
+
+    closeRoomBuilder: () => set({ activeBuilderRoomKey: null }),
+
     // ── Cost Recalculation ──
 
     recalculateCosts: () => {
       const s = get()
-      const breakdown = calcCostBreakdown(s)
+      if (s.currentStep < 4) return   // keep costs at zero until Materials step
+      const breakdown = calcCostBreakdown(s, s.catalogPricing)
+      set({ costBreakdown: breakdown })
+    },
+
+    // ── Catalog Pricing ──
+
+    setCatalogPricing: (map: CatalogPricingMap) => {
+      set({ catalogPricing: map })
+      const s = get()
+      if (s.currentStep < 4) return   // don't trigger cost calc before Materials step
+      const breakdown = calcCostBreakdown(s, map)
       set({ costBreakdown: breakdown })
     },
 
@@ -350,30 +383,32 @@ export const useQuoteWizardStore = create<WizardState & WizardActions>(
         },
       }))
 
-      // Build rooms from analysis
+      // Build rooms from analysis — track base-key counts for deduplication
       const newRooms: WizardSelectedRoom[] = []
+      const keyCount: Record<string, number> = {}
+
       for (const detected of analysis.rooms) {
         const roomDef = detected.matched_key
           ? ROOM_DEFINITIONS.find((r) => r.key === detected.matched_key)
           : null
 
-        const key = roomDef ? roomDef.key : `CUSTOM_${detected.name.toUpperCase().replace(/\s+/g, "_")}`
-        const label = roomDef ? roomDef.label : detected.name
+        const baseKey = roomDef
+          ? roomDef.key
+          : `CUSTOM_${detected.name.toUpperCase().replace(/\s+/g, "_")}`
+        const label = roomDef
+          ? detected.name || roomDef.label
+          : detected.name
 
-        // Filter suggested items to only valid ones for this room
-        let selectedItemKeys: string[] = []
-        if (roomDef && detected.suggested_items.length > 0) {
-          const validItemKeys = new Set(roomDef.items.map((i) => i.key))
-          selectedItemKeys = detected.suggested_items.filter((k) => validItemKeys.has(k))
-        } else if (roomDef) {
-          // Default to recommended items if no suggestions
-          selectedItemKeys = roomDef.items
-            .filter((i) => i.tier === "RECOMMENDED")
-            .map((i) => i.key)
-        }
+        // Deduplicate: second Utility → "UTILITY_2", third → "UTILITY_3", etc.
+        keyCount[baseKey] = (keyCount[baseKey] ?? 0) + 1
+        const uniqueKey = keyCount[baseKey] > 1 ? `${baseKey}_${keyCount[baseKey]}` : baseKey
+
+        // selectedItemKeys unused — items are configured via Room Builder
+        const selectedItemKeys: string[] = []
 
         newRooms.push({
-          key,
+          key: uniqueKey,
+          typeKey: baseKey,        // preserved for catalog & cost lookups
           label,
           dimensions: {
             length: detected.length_ft ? String(detected.length_ft) : "0",
@@ -382,6 +417,7 @@ export const useQuoteWizardStore = create<WizardState & WizardActions>(
           },
           selectedItemKeys,
           isCustom: !roomDef,
+          aiAreaSqft: detected.area_sqft ?? null,
         })
       }
 
@@ -389,6 +425,84 @@ export const useQuoteWizardStore = create<WizardState & WizardActions>(
 
       // Recalculate costs
       get().recalculateCosts()
+    },
+
+    // ── Draft Persistence ──
+
+    setDraftQuoteId: (id: string) => set({ draftQuoteId: id }),
+
+    saveDraft: async () => {
+      const s = get()
+
+      // Need at least a lead or a client name to create a draft
+      if (!s.projectDetails.leadId && !s.projectDetails.clientName.trim()) return
+
+      set({ draftSaveStatus: "saving" })
+      try {
+        // Serialize only the resumable parts of state (skip derived/computed fields)
+        const snapshot = {
+          entryMode: s.entryMode,
+          uploadedLayoutUrl: s.uploadedLayoutUrl,
+          projectDetails: s.projectDetails,
+          rooms: s.rooms,
+          materials: s.materials,
+          selectedAddons: s.selectedAddons,
+          discount: s.discount,
+          roomBuilderData: s.roomBuilderData,
+        }
+
+        let leadId: string | undefined = s.projectDetails.leadId || undefined
+
+        // Auto-create a lead if we don't have one yet but have a client name
+        if (!leadId && s.projectDetails.clientName.trim()) {
+          const leadResp = await api.post("/crm/leads", {
+            name: s.projectDetails.clientName.trim(),
+            contact_number: s.projectDetails.clientPhone.trim() || "0000000000",
+            email: s.projectDetails.clientEmail.trim() || undefined,
+            source: "Quotation Wizard",
+            location: s.projectDetails.city || undefined,
+          })
+          leadId = leadResp.data?.id
+          if (leadId) {
+            set((st) => ({
+              projectDetails: { ...st.projectDetails, leadId: leadId! },
+            }))
+          }
+        }
+
+        const payload: Record<string, unknown> = {
+          wizard_state: snapshot,
+          package_type: s.projectDetails.packageType || undefined,
+          property_type: s.projectDetails.propertyType || undefined,
+          flat_size_sqft: s.projectDetails.flatSizeSqft
+            ? Number(s.projectDetails.flatSizeSqft)
+            : undefined,
+          city: s.projectDetails.city || undefined,
+          budget_range: s.projectDetails.budgetRange || undefined,
+          floor_plan_url: s.uploadedLayoutUrl || undefined,
+          total_amount: s.costBreakdown.finalAmount,
+        }
+
+        if (s.draftQuoteId) {
+          payload.quote_id = s.draftQuoteId
+        } else if (leadId) {
+          payload.lead_id = leadId
+        } else {
+          set({ draftSaveStatus: "idle" })
+          return
+        }
+
+        const resp = await api.post("/quotes/draft", payload)
+        const savedId: string = resp.data?.quote_id
+        if (savedId) set({ draftQuoteId: savedId })
+        set({ draftSaveStatus: "saved" })
+
+        // Reset badge back to idle after 2 s
+        setTimeout(() => set({ draftSaveStatus: "idle" }), 2000)
+      } catch {
+        set({ draftSaveStatus: "error" })
+        setTimeout(() => set({ draftSaveStatus: "idle" }), 3000)
+      }
     },
 
     // ── Reset ──

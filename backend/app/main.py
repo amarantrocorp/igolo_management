@@ -15,31 +15,9 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup — ensure local uploads directory exists
-    if settings.ENVIRONMENT == "local":
-        Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
-
-    # Initialize Redis-backed rate limiter (graceful degradation if unavailable)
-    redis_client = None
-    try:
-        import redis.asyncio as aioredis
-        from fastapi_limiter import FastAPILimiter
-
-        redis_client = aioredis.from_url(
-            settings.REDIS_URL, encoding="utf-8", decode_responses=True
-        )
-        await FastAPILimiter.init(redis_client)
-        logger.info("Rate limiter initialized with Redis at %s", settings.REDIS_URL)
-    except Exception as exc:
-        logger.warning("Redis unavailable — rate limiting disabled: %s", exc)
+    Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 
     yield
-
-    # Shutdown — close Redis connection
-    if redis_client is not None:
-        try:
-            await redis_client.close()
-        except Exception:
-            pass
 
 
 app = FastAPI(
@@ -50,7 +28,20 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS — support exact origins + wildcard subdomains
+# GZip compression for responses >= 1KB
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+# Trial / subscription enforcement (applied after CORS)
+from app.core.trial_middleware import TrialEnforcementMiddleware  # noqa: E402
+
+app.add_middleware(TrialEnforcementMiddleware)
+
+# Tenant schema resolution middleware
+from app.core.tenant_middleware import TenantMiddleware  # noqa: E402
+
+app.add_middleware(TenantMiddleware)
+
+# CORS — keep this outermost so preflight and error responses also get CORS headers.
 _cors_kwargs = {
     "allow_credentials": True,
     "allow_methods": ["*"],
@@ -77,19 +68,6 @@ if _wildcard_origins:
     )  # Can't use both allow_origins and allow_origin_regex
 
 app.add_middleware(CORSMiddleware, **_cors_kwargs)
-
-# GZip compression for responses >= 1KB
-app.add_middleware(GZipMiddleware, minimum_size=1000)
-
-# Trial / subscription enforcement (applied after CORS)
-from app.core.trial_middleware import TrialEnforcementMiddleware  # noqa: E402
-
-app.add_middleware(TrialEnforcementMiddleware)
-
-# Tenant schema resolution middleware
-from app.core.tenant_middleware import TenantMiddleware  # noqa: E402
-
-app.add_middleware(TenantMiddleware)
 
 # Sentry (optional)
 if settings.SENTRY_DSN:

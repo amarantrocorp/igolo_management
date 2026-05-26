@@ -14,7 +14,7 @@ from app.models.notification import NotificationType
 from app.models.user import UserRole
 from app.models.project import Project
 from app.models.quotation import QuoteItem, QuoteRoom, QuoteStatus, Quotation
-from app.schemas.quotation import QuotationCreate
+from app.schemas.quotation import QuotationCreate, WizardDraftSave
 from app.services.whatsapp_service import notify_quote_sent
 
 
@@ -56,6 +56,14 @@ async def create_quotation(
         created_by_id=user_id,
         total_amount=Decimal("0.00"),
         org_id=org_id,
+        # Wizard metadata
+        package_type=data.package_type,
+        property_type=data.property_type,
+        flat_size_sqft=data.flat_size_sqft,
+        city=data.city,
+        budget_range=data.budget_range,
+        floor_plan_url=data.floor_plan_url,
+        wizard_state=data.wizard_state,
     )
     db.add(quotation)
     await db.flush()  # Get quotation ID
@@ -98,7 +106,12 @@ async def create_quotation(
             db.add(item)
             total_amount += final_price
 
-    quotation.total_amount = total_amount
+    # Use the wizard's pre-computed total if the item-level sum is zero
+    # (wizard items are stored in notes/wizard_state, not as QuoteItems)
+    if total_amount == Decimal("0.00") and data.total_amount:
+        quotation.total_amount = data.total_amount
+    else:
+        quotation.total_amount = total_amount
     db.add(quotation)
     await db.commit()
 
@@ -379,3 +392,81 @@ async def update_quotation_status(
         )
 
     return quotation
+
+
+async def save_wizard_draft(
+    payload: WizardDraftSave,
+    user_id: UUID,
+    org_id: UUID,
+    db: AsyncSession,
+) -> dict:
+    """Create or update a wizard draft quotation.
+
+    If payload.quote_id is given and the draft belongs to this org, update it.
+    Otherwise create a new DRAFT quotation (requires payload.lead_id).
+    Returns {"quote_id": uuid, "status": "DRAFT"}.
+    """
+    if payload.quote_id:
+        result = await db.execute(
+            select(Quotation).where(
+                Quotation.id == payload.quote_id,
+                Quotation.org_id == org_id,
+                Quotation.status == QuoteStatus.DRAFT,
+            )
+        )
+        quotation = result.scalar_one_or_none()
+        if not quotation:
+            raise NotFoundException(detail="Draft quotation not found")
+    else:
+        if not payload.lead_id:
+            raise BadRequestException(detail="lead_id is required when creating a new draft")
+
+        lead_result = await db.execute(
+            select(Lead).where(Lead.id == payload.lead_id, Lead.org_id == org_id)
+        )
+        lead = lead_result.scalar_one_or_none()
+        if not lead:
+            raise NotFoundException(detail="Lead not found")
+
+        result = await db.execute(
+            select(func.coalesce(func.max(Quotation.version), 0)).where(
+                Quotation.lead_id == payload.lead_id,
+                Quotation.org_id == org_id,
+            )
+        )
+        current_max_version = result.scalar()
+
+        quotation = Quotation(
+            lead_id=payload.lead_id,
+            version=current_max_version + 1,
+            status=QuoteStatus.DRAFT,
+            created_by_id=user_id,
+            total_amount=Decimal("0.00"),
+            org_id=org_id,
+        )
+        db.add(quotation)
+        await db.flush()
+
+    # Update wizard metadata fields
+    if payload.package_type is not None:
+        quotation.package_type = payload.package_type
+    if payload.property_type is not None:
+        quotation.property_type = payload.property_type
+    if payload.flat_size_sqft is not None:
+        quotation.flat_size_sqft = payload.flat_size_sqft
+    if payload.city is not None:
+        quotation.city = payload.city
+    if payload.budget_range is not None:
+        quotation.budget_range = payload.budget_range
+    if payload.floor_plan_url is not None:
+        quotation.floor_plan_url = payload.floor_plan_url
+    if payload.total_amount is not None:
+        quotation.total_amount = payload.total_amount
+    if payload.notes is not None:
+        quotation.notes = payload.notes
+
+    # Always overwrite the full wizard state snapshot
+    quotation.wizard_state = payload.wizard_state
+
+    await db.commit()
+    return {"quote_id": quotation.id, "status": quotation.status}

@@ -65,8 +65,8 @@ class UserWithOrgResponse(BaseModel):
     avatar_url: Optional[str] = None
     is_platform_admin: bool = False
     created_at: datetime
-    active_org_id: UUID
-    role_in_org: UserRole
+    active_org_id: Optional[UUID] = None
+    role_in_org: Optional[UserRole] = None
     organizations: List[OrgMembershipBrief]
 
     model_config = {"from_attributes": True}
